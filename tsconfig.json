@@ -1,0 +1,40 @@
+{
+	"compilerOptions": {
+		"lib": [
+			"es2021"
+		],
+		"module": "CommonJS",
+		"target": "es2021",
+		"esModuleInterop": true,
+		"skipLibCheck": true,
+		"isolatedModules": true,
+		"forceConsistentCasingInFileNames": true,
+		"noImplicitAny": true,
+		"resolveJsonModule": true,
+		"strictNullChecks": true,
+		"noUnusedLocals": true,
+		"noUnusedParameters": true,
+		"allowArbitraryExtensions": true,
+		"typeRoots": [
+			"./types",
+			"./apps/backend/src/types",
+			"./apps/scheduler/src/types",
+			"./packages/shared/src/types",
+			"node_modules/@types"
+		]
+	},
+	"ts-node": {
+		"transpileOnly": true
+	},
+	"include": [
+		"./apps/**/*",
+		"./packages/**/*",
+		"./scripts/**/*",
+		"./tests/**/*",
+		"./config/**/*",
+		"./types/**/*"
+	],
+	"exclude": [
+		"node_modules"
+	]
+}

@@ -1,0 +1,36 @@
+version: "3.7"
+
+services:
+  database:
+    container_name: testing_database
+    shm_size: 1g
+    image: postgres:17
+    ports:
+      - "35432:5432"
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=root
+      - POSTGRES_DB=datab
+      - PGDATA=/var/lib/postgresql/data/pgdata
+    volumes:
+      - ~/workspace/data/testing/postgres/pgdata:/var/lib/postgresql/data/pgdata
+  database_test:
+    container_name: testing_database_test
+    image: postgres:17
+    ports:
+      - "45432:5432"
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=root
+      - POSTGRES_DB=datab_test
+    volumes:
+      - type: tmpfs
+        target: /var/lib/postgresql/data
+        tmpfs:
+          size: 512000000 # 512MB in bytes
+  redis:
+    container_name: testing_redis
+    image: redis:7.4.0
+    ports:
+      - "36379:6379"
+    command: redis-server --requirepass PLEASE_CHANGE_ME

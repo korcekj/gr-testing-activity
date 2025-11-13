@@ -1,0 +1,17 @@
+## project
+node_modules
+dist
+/logs
+/coverage
+/temp
+.env
+.coverage
+out
+
+## IDEs
+.vscode
+.idea
+
+## OS
+.DS_Store
+.env.vault

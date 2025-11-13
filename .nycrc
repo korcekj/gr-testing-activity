@@ -1,0 +1,22 @@
+{
+	"extends": "@istanbuljs/nyc-config-typescript",
+	"all": true,
+	"include": [
+		"apps/backend/src/**/*",
+		"apps/scheduler/src/**/*",
+		"packages/shared/src/**/*"
+	],
+	"exclude": [
+		"apps/backend/src/utils/__mocks__/**/*",
+		"apps/scheduler/src/utils/__mocks__/**/*",
+		"packages/shared/src/db/migrations/**/*",
+		"packages/shared/src/db/seeders/**/*"
+	],
+	"reporter": [
+		"html-spa",
+		"lcovonly",
+		"text-summary"
+	],
+	"report-dir": "coverage",
+	"temp-dir": "\"./temp/.nyc_output\""
+}
