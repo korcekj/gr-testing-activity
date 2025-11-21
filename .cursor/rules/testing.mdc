@@ -1,0 +1,490 @@
+# Testing Guidelines
+
+## 🚨 CRITICAL: Pre-Test Analysis (READ FIRST!)
+
+**Before generating ANY test, ALWAYS analyze the request schema!**
+
+### Step 1: Read the Request Schema (MANDATORY)
+
+Schema validation happens **BEFORE** business logic. Wrong data format = 400 error before your code even runs!
+
+```typescript
+// ALWAYS check these in order:
+// 1. Read requestSchema from the workflow file
+// 2. Follow ALL imported Joi schema definitions
+// 3. Check regex patterns used in schemas
+// 4. Understand accepted data formats
+
+// Example mistake that causes test failures:
+export const requestSchema = Joi.object({
+	body: Joi.object({
+		phone: phoneRequestResponseSchema.optional() // What does this accept?
+	})
+})
+
+// Must trace to:
+export const phoneRequestResponseSchema = Joi.string().pattern(phoneRegex).max(20)
+
+// Must trace to:
+export const phoneRegex = /^\d+$/ // ⚠️ ONLY DIGITS! No + or special chars!
+
+// This understanding prevents test failures:
+// ❌ WRONG: phone: '+421912345678' → 400 (schema validation fails)
+// ✅ RIGHT: phone: '421912345678' → 200 or business logic validation
+```
+
+### Step 2: Understand Validation Flow
+
+```
+Request → Schema Validation (400) → Business Logic (4xx) → Success (200)
+          ↑ Joi schemas              ↑ validatePhones(), etc.
+          Happens FIRST              Happens SECOND
+```
+
+### Step 3: Check Common Schema Constraints
+
+**For EVERY field in requestSchema, verify:**
+
+- **Email fields**: Lowercase? Trim? Max length? Unicode allowed?
+- **Phone fields**: Digits only? With +? Max length? Regex pattern?
+- **Country codes**: Length requirement? Uppercase required?
+- **UUIDs**: Must be valid UUID format?
+- **Strings**: Max length? Trim? Lowercase/uppercase requirements?
+- **Numbers**: Integer only? Min/max values?
+- **Enums**: What exact values are valid?
+- **Optional vs Required**: What happens with null vs undefined?
+
+### Step 4: Trace All Schema Imports
+
+```typescript
+// Workflow file imports:
+import { emailSchema } from '../../shared/joiSchemas'
+import { phoneRequestResponseSchema } from '../utils/joiSchemas'
+
+// YOU MUST READ BOTH FILES to understand constraints!
+```
+
+### Pre-Generation Checklist (MANDATORY)
+
+Before writing ANY test:
+
+- [ ] **Read requestSchema from workflow file**
+- [ ] **Follow and read ALL imported Joi schemas**
+- [ ] **Check regex patterns (phoneRegex, etc.)**
+- [ ] **Understand validation flow (schema 400 → business logic 4xx)**
+- [ ] Read validator functions for actual business logic status codes
+- [ ] Check for data transformations in the workflow
+- [ ] Verify seed data availability
+
+**Failure to follow this checklist WILL result in failing tests!**
+
+## Test Structure & Organization
+
+### File Placement & Naming
+
+- Place test files **next to the file being tested** (e.g., `get.users.test.ts` next to `get.users.ts`)
+- Use `.test.ts` suffix so Mocha automatically detects them
+- One test file per endpoint/workflow
+
+### Test Order: Negative → Positive
+
+Always structure tests in this order:
+
+1. **Validation Errors** - Invalid inputs, malformed requests
+2. **Empty Results** - Valid requests that return no data
+3. **Successful Requests** - Valid requests with expected results
+
+This ensures failures are caught early and successful paths are verified last.
+
+## Essential Testing Philosophy
+
+### What to Test
+
+- ✅ Status codes (400, 200, 404, etc.)
+- ✅ Core workflow logic (search, filter, ordering)
+- ✅ Response structure via schema validation
+- ✅ Essential business logic
+- ✅ Key error scenarios
+
+### What NOT to Over-Test
+
+- ❌ Every variation of every parameter
+- ❌ Multiple tests for the same concept (e.g., asc/desc for each field)
+- ❌ Property existence checks (schema already validates structure)
+- ❌ Type checks for fields (schema already validates types)
+- ❌ Format validations that schema covers (ISO dates, country codes, etc.)
+- ❌ Implementation details (string vs number if schema validates it)
+- ❌ Edge cases that would hit different endpoints (e.g., empty param in URL path)
+
+**Rule of Thumb**: If removing a test wouldn't reduce your confidence in catching real bugs, remove it.
+
+**Schema Validation Principle**: The `responseSchema.validate()` call already ensures:
+
+- All required properties exist
+- Properties have correct types (string, number, array, etc.)
+- Formats are valid (UUIDs, ISO dates, enums, etc.)
+- Lengths are correct (e.g., 2-char country codes)
+
+Don't write separate assertions for what the schema already validates!
+
+## Code Style
+
+### Endpoint Definition
+
+Use a function for future-proof endpoint building:
+
+```typescript
+// Future-proof endpoint builder - can be extended with parameters (e.g., userID)
+// Example: const endpoint = (userID: string) => `/api/web/users/${userID}`
+const endpoint = () => '/api/web/users'
+```
+
+### Request Structure
+
+**Always split response and status expectations:**
+
+```typescript
+// ✅ GOOD - Clear and separated
+const response = await request(app).get(endpoint()).query({ limit: 2 })
+
+expect(response.status).to.equal(200)
+expect(response.body).to.have.property('users')
+
+// ❌ BAD - Chained with .expect()
+const response = await request(app).get(endpoint()).query({ limit: 2 }).expect(200)
+```
+
+### Comments
+
+- **Remove unnecessary comments** (e.g., "Validate against schema", "Check if user exists")
+- **Keep only non-obvious comments** (e.g., "fullName orders by lastName, then firstName")
+- Comment should explain **why**, not **what**
+
+### Schema Validation
+
+```typescript
+// Validate response structure
+const validation = responseSchema.validate(response.body)
+expect(validation.error).to.be.equal(undefined)
+
+// Schema validation already covers:
+// ❌ BAD: expect(response.body).to.have.property('users')
+// ❌ BAD: expect(user.id).to.be.a('string')
+// ❌ BAD: expect(user.createdAt).to.be.a('string')
+// ❌ BAD: expect(user.phonePrefixCountryCode).to.have.length(2)
+
+// Only check actual business logic values:
+// ✅ GOOD: expect(response.body.user.email).to.equal(testUser.email)
+// ✅ GOOD: expect(emails).to.deep.equal(sortedEmails) // ordering logic
+```
+
+## Test Patterns
+
+### Error Responses (400 status)
+
+```typescript
+it('should return 400 when limit is invalid', async () => {
+	const response = await request(app).get(endpoint()).query({ limit: 0 })
+
+	expect(response.status).to.equal(400)
+	expect(response.body).to.have.property('messages')
+	// Don't check message details - error format may change
+})
+```
+
+### Success Responses (200 status)
+
+```typescript
+it('should return users with custom pagination', async () => {
+	const response = await request(app).get(endpoint()).query({ limit: 2, page: 1 })
+
+	expect(response.status).to.equal(200)
+	const validation = responseSchema.validate(response.body)
+	expect(validation.error).to.be.equal(undefined)
+
+	// Check essential behavior, not structure (schema validates structure)
+	expect(response.body.users).to.be.an('array').with.length.lessThanOrEqual(2)
+})
+```
+
+### Empty Results
+
+```typescript
+it('should return empty array when searching for non-existent user', async () => {
+	const response = await request(app).get(endpoint()).query({ search: 'nonexistent' })
+
+	expect(response.status).to.equal(200)
+	const validation = responseSchema.validate(response.body)
+	expect(validation.error).to.be.equal(undefined)
+
+	expect(response.body.users).to.be.an('array').with.length(0)
+	// Don't check totalCount - schema validates it
+})
+```
+
+## Test Data
+
+### When to Use Global Seed Data vs Local Test Data
+
+**Global Seed Data** (from `packages/shared/src/db/seeders/`):
+
+- ✅ Use when testing with generic/existing data
+- ✅ Already available after `tests/global.ts` runs
+- ✅ Reduces test setup overhead
+- ✅ Consistent across all test runs
+
+**Local Test Data** (created in `before` hook):
+
+- ✅ Use when you need **specific data** for your test scenarios
+- ✅ Use when you need **control over exact values** (e.g., specific UUIDs, names, dates)
+- ✅ Use when testing **edge cases** not covered by seed data
+- ✅ Always clean up with `after` hook
+
+**Example**: If you're testing user filtering by email and just need "some users", use global seed data. If you need users with specific emails like "john.doe@example.com" to test search functionality, create local test data.
+
+### Creating Local Test Data
+
+**Only create local test data when global seed data is insufficient:**
+
+```typescript
+before(async () => {
+	const { User } = appModels
+
+	// Use generateFakeUUID for consistent test IDs
+	testUsers = await User.bulkCreate([
+		{
+			id: generateFakeUUID(100),
+			email: 'john.doe@example.com',
+			firstName: 'John',
+			lastName: 'Doe',
+			phone: '421912345678',
+			phonePrefixCountryCode: 'SK'
+		},
+		{
+			id: generateFakeUUID(101),
+			email: 'alice.johnson@example.com',
+			firstName: 'Alice',
+			lastName: 'Johnson',
+			phone: null, // ✅ Test optional fields too
+			phonePrefixCountryCode: null
+		}
+	])
+})
+```
+
+### Cleanup Local Test Data
+
+**Always clean up local test data in the `after` hook:**
+
+```typescript
+after(async () => {
+	const { User } = appModels
+	// ✅ Use soft delete to cleanup test data
+	await User.destroy({ where: { id: testUsers.map((u) => u.id) } })
+})
+```
+
+## Common Patterns
+
+### Minimal Test Users
+
+Create only the **minimum number of users needed**:
+
+- 1 user: For basic CRUD tests
+- 2 users: For ordering, filtering, pagination tests
+- 3+ users: Only if testing specific multi-user scenarios
+
+### Validation Tests
+
+Focus on **key validation rules**:
+
+- Invalid data types (string instead of UUID)
+- Boundary conditions (limit < 1, array too large)
+- Invalid enums (invalid order direction)
+
+**Important**: Only test scenarios that actually exercise the endpoint being tested:
+
+```typescript
+// ❌ BAD: Testing empty userID would hit /api/web/users (different endpoint)
+it('should return 400 when userID is empty', async () => {
+	const response = await request(app).get(`/api/web/users/`)
+	// This tests a different endpoint!
+})
+
+// ✅ GOOD: Test actual validation for the endpoint
+it('should return 400 when userID is not a valid UUID', async () => {
+	const response = await request(app).get(`/api/web/users/not-a-uuid`)
+	expect(response.status).to.equal(400)
+})
+```
+
+Skip testing every possible validation - Joi schema handles this.
+
+### Ordering Tests
+
+One test per ordering field is enough:
+
+```typescript
+it('should return users ordered by email', async () => {
+	const response = await request(app)
+		.get(endpoint())
+		.query({ order: 'email:asc', userIDs: testUsers.map((u) => u.id) })
+
+	expect(response.status).to.equal(200)
+	const emails = response.body.users.map((u: { email: string }) => u.email)
+	const sortedEmails = [...emails].sort()
+	expect(emails).to.deep.equal(sortedEmails)
+})
+// Don't test both asc and desc - one direction proves ordering works
+```
+
+## Global Setup
+
+Tests use the global setup from `tests/global.ts`:
+
+- **Database is automatically created and seeded** - Production and test seeds run before all tests
+- **Global seed data is available** - Use existing seeded data when possible (e.g., users, files)
+- Redis connections are configured
+- No need to touch global setup unless requirements change
+- Each test file runs in isolation with a fresh database clone
+
+**Important**: The database includes pre-seeded data from `packages/shared/src/db/seeders/`. Use it when possible.
+
+## Import Structure
+
+```typescript
+// ❌ DON'T import mocha functions - they're globally available
+import { describe, it, before, after } from 'mocha'
+
+// ✅ CORRECT - mocha functions are global
+import { expect } from 'chai'
+import request from 'supertest'
+
+// app
+import app from '../../../app'
+
+// connections
+import { appModels } from '../../../../../../packages/shared/src/services/db/db.app'
+
+// schemas
+import { responseSchema } from './get.users' // Import from tested file
+
+// utils
+import { MAX_ARRAY_ITEMS } from '../../../utils/enums'
+import { generateFakeUUID } from '../../../../../../packages/shared/src/utils/helpers/database'
+
+// types
+import { UserModel } from '../../../../../../packages/shared/src/db/models/public/user'
+```
+
+## Assertion Style - Use Functional Assertions Only
+
+❌ **DON'T use property/expression assertions** - they trigger ESLint errors
+✅ **DO use functional assertions** with `.to.equal()` or `.to.be.equal()`
+
+```typescript
+// ❌ BAD - Property-based assertions
+expect(user).to.exist
+expect(user).to.be.null
+expect(user).to.be.undefined
+expect(array).to.be.empty
+
+// ✅ GOOD - Functional assertions
+expect(user).to.not.be.equal(null)
+expect(user).to.be.equal(null)
+expect(user).to.be.equal(undefined)
+expect(array.length).to.equal(0)
+```
+
+## Key Principles
+
+1. **Keep it simple** - Focus on essential flow, not exhaustive coverage
+2. **Use schema validation** - Don't duplicate what Joi already validates
+3. **Test behavior, not implementation** - Avoid brittle tests that break on minor changes
+4. **Maintain readability** - Future developers should understand tests easily
+5. **Respect database constraints** - Use soft delete, proper data formats
+6. **Be future-proof** - Use functions instead of constants for URLs
+
+## Critical: Verify Implementation Before Writing Tests
+
+### 1. Check Actual Status Codes from Validators
+
+❌ **DON'T assume** status codes
+✅ **DO check** error-building functions for what they return
+
+```typescript
+// buildValidatePhonesError() → returns 409, not 400!
+// buildValidateFilesError() → returns 404 or 409 depending on error type
+```
+
+### 2. Verify Data Transformations
+
+❌ **DON'T assume** input equals stored data
+✅ **DO check** if data is transformed
+
+```typescript
+// Phone normalization removes country prefix:
+// Input: phone: '421912345678'
+// Stored: phone: '912345678'
+
+// Test must expect the transformed value
+expect(createdUser.phone).to.equal('912345678') // not '421912345678'
+```
+
+### 3. Create Proper Test Data - Check Seed Files First
+
+❌ **DON'T assume** test data exists
+✅ **DO check** `packages/shared/src/db/seeders/test/` before using IDs
+
+```typescript
+// ❌ BAD: generateFakeUUID(2) might not exist → returns 404 instead of 409!
+imageID: generateFakeUUID(2)
+
+// ✅ GOOD: Create test data with required properties
+before(async () => {
+	wrongCategoryFile = await File.create({
+		id: generateFakeUUID(500),
+		category: FILE_CATEGORY.CMS_BANNER
+	})
+})
+```
+
+**Pre-Test Checklist:**
+
+- [ ] What status codes do validators return?
+- [ ] Are there data transformations?
+- [ ] Does the test data I need exist in seed files?
+
+## Example Test Structure
+
+```typescript
+describe(`GET ${endpoint()}`, () => {
+	let testUsers: UserModel[] = []
+
+	before(async () => {
+		/* setup */
+	})
+	after(async () => {
+		/* cleanup */
+	})
+
+	describe('Validation Errors', () => {
+		// 4-6 tests covering key validation failures
+	})
+
+	describe('Empty Results', () => {
+		// 2-3 tests for valid requests returning empty data
+	})
+
+	describe('Successful Requests', () => {
+		// 6-10 tests covering core functionality
+		// - Default behavior
+		// - Filtering
+		// - Ordering
+		// - Pagination
+		// - Schema validation
+	})
+})
+```
+
+Total: **15-20 tests** is usually sufficient for a list endpoint.
