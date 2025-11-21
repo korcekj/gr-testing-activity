@@ -36,7 +36,8 @@ export default (sequelize: Sequelize, modelName: string) => {
 			id: {
 				type: DataTypes.UUID,
 				allowNull: false,
-				primaryKey: true
+				primaryKey: true,
+				defaultValue: DataTypes.UUIDV4 // generate a random UUID by default
 			},
 			email: {
 				type: DataTypes.TEXT,

@@ -65,12 +65,15 @@ export const workflow = async (req: Request & RequestType, res: Response<Respons
 
 		transaction = await appSequelize.transaction()
 
-		const user = await User.create({
-			email: body.email,
-			phone: normalizedPhone,
-			phonePrefixCountryCode: body.phonePrefixCountryCode,
-			imageID: body.imageID
-		})
+		const user = await User.create(
+			{
+				email: body.email,
+				phone: normalizedPhone.phone, // store normalized phone
+				phonePrefixCountryCode: normalizedPhone.phonePrefixCountryCode, // store normalized phone prefix country code
+				imageID: body.imageID
+			},
+			{ transaction } // use transaction
+		)
 
 		await transaction.commit()
 		transaction = undefined
